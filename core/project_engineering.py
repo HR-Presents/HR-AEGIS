@@ -1,4 +1,4 @@
-﻿"""Shared assistant project engineering integration."""
+"""Shared assistant project engineering integration."""
 
 from uuid import uuid4
 
@@ -14,6 +14,17 @@ def execute_project(inference, objective, journal):
 
     try:
         result = ProjectEngineer(inference).create(objective)
+
+        if result["status"] == "project_created":
+            from agents.coding.project_quality import ProjectQuality
+
+            quality = ProjectQuality(inference).verify(
+                result["path"]
+            )
+
+            result["quality"] = quality
+            result["files"] = quality["files"]
+            result["runtime_tested"] = quality["runtime_tested"]
 
         journal.record(
             task_id,
@@ -37,8 +48,18 @@ def execute_project(inference, objective, journal):
                 + "\n\nLocation: "
                 + result["path"]
                 + "\n\nAll source files passed syntax validation. "
-                + "Runtime behavior has not yet been tested."
+                + "Runtime verification status: "
             )
+
+            answer += result["quality"]["status"]
+
+            if result["runtime_tested"]:
+                answer += (
+                    ". Runtime execution passed; "
+                    "functional correctness is not independently established."
+                )
+            else:
+                answer += ". Runtime behavior remains unverified."
 
         else:
             answer = (
