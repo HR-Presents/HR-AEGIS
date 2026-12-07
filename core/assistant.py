@@ -46,6 +46,21 @@ class AssistantSession:
         if not isinstance(message, str) or not message.strip():
             raise ValueError("Empty instruction")
 
+        from agents.coding.intent import programming_objective
+        from core.programming import execute_programming
+
+        objective = programming_objective(message)
+
+        if objective is not None:
+            result = execute_programming(
+                self.inference,
+                objective,
+                self.execution.journal,
+            )
+
+            self.remember(message, result["response"])
+            return result
+
         capability = route_instruction(message)
 
         if capability:
@@ -113,3 +128,4 @@ class AssistantSession:
 
 def respond(inference, message):
     return AssistantSession(inference).respond(message)
+
