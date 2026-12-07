@@ -1,4 +1,4 @@
-﻿"""Explicit desktop instruction parsing."""
+"""Explicit desktop instruction parsing."""
 
 import re
 
@@ -13,6 +13,17 @@ def normalize_app(value):
 
 def desktop_plan(message):
     message = message.strip()
+
+    from agents.windows.calculation_intent import parse_calculation
+
+    expression = parse_calculation(message)
+
+    if expression is not None:
+        return [{
+            "action": "calculate",
+            "application": "calculator",
+            "expression": expression,
+        }]
 
     typing = re.fullmatch(
         r'(?:please\s+)?(?:open|launch|start)\s+notepad'

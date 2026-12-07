@@ -1,4 +1,4 @@
-﻿"""Task-scoped native desktop execution."""
+"""Task-scoped native desktop execution."""
 
 from uuid import uuid4
 
@@ -40,6 +40,11 @@ def execute_desktop(message, journal):
                     "verified": True,
                 }
 
+            elif step["action"] == "calculate":
+                from agents.windows.interaction import calculate
+
+                evidence = calculate(step["expression"])
+
             elif step["action"] == "write_notepad":
                 evidence = write_notepad(step["text"])
 
@@ -55,7 +60,13 @@ def execute_desktop(message, journal):
 
         status = "verified"
 
-        if plan[0]["action"] == "write_notepad":
+        if plan[0]["action"] == "calculate":
+            answer = (
+                "I calculated the result in Windows Calculator "
+                f"and verified that it is {history[-1]['actual']}."
+            )
+
+        elif plan[0]["action"] == "write_notepad":
             answer = "I opened Notepad and verified the requested text."
         else:
             names = ", ".join(
