@@ -102,6 +102,19 @@ class AssistantSession:
             self.remember(message, result["response"])
             return result
 
+        from agents.windows.observation_intent import observation_request
+
+        if observation_request(message) is not None:
+            from core.observation import execute_observation
+
+            result = execute_observation(
+                message,
+                self.execution.journal,
+            )
+
+            self.remember(message, result["response"])
+            return result
+
         capability = route_instruction(message)
 
         if capability:

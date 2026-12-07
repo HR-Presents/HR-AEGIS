@@ -15,7 +15,7 @@ import win32process
 from pywinauto import Desktop
 
 
-LOCK = threading.Lock()
+LOCK = threading.RLock()
 
 WINDOWS = Path(os.environ["SystemRoot"]).resolve()
 PACKAGES = Path(os.environ["ProgramFiles"]) / "WindowsApps"

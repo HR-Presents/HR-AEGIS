@@ -1,4 +1,4 @@
-﻿"""Execute validated desktop plans through the native engine."""
+"""Execute validated desktop plans through the native engine."""
 
 from uuid import uuid4
 
@@ -6,6 +6,23 @@ from agents.windows.planner import DesktopPlanner
 
 
 def execute_planned_desktop(inference, message, journal):
+    from agents.windows.native import LOCK
+
+    if not LOCK.acquire(blocking=False):
+        return {
+            "response": "Another desktop task is running.",
+            "model": "local-desktop-planner",
+            "desktop": {"status": "busy"},
+        }
+
+    try:
+        return _execute_plan(inference, message, journal)
+
+    finally:
+        LOCK.release()
+
+
+def _execute_plan(inference, message, journal):
     from core.windows import execute_desktop
 
     task_id = uuid4().hex
