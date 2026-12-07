@@ -1,0 +1,65 @@
+﻿"""Persistent execution journal with explicit connection cleanup."""
+
+import sqlite3
+import json
+
+from contextlib import contextmanager
+from pathlib import Path
+from datetime import datetime, timezone
+
+
+class TaskJournal:
+    def __init__(self, path=".runtime/tasks.sqlite3"):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+        with self.connect() as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS tasks (
+                    id TEXT PRIMARY KEY,
+                    capability TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    evidence TEXT,
+                    updated TEXT NOT NULL
+                )
+            """)
+
+    @contextmanager
+    def connect(self):
+        db = sqlite3.connect(str(self.path), timeout=5)
+
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def record(self, task_id, capability, status, evidence=None):
+        with self.connect() as db:
+            db.execute("""
+                INSERT INTO tasks
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    status=excluded.status,
+                    evidence=excluded.evidence,
+                    updated=excluded.updated
+            """, (
+                task_id,
+                capability,
+                status,
+                json.dumps(evidence or {}, ensure_ascii=False),
+                datetime.now(timezone.utc).isoformat(),
+            ))
+
+    def recent(self, limit=20):
+        limit = max(1, min(int(limit), 100))
+
+        with self.connect() as db:
+            db.row_factory = sqlite3.Row
+
+            rows = db.execute(
+                "SELECT * FROM tasks ORDER BY updated DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+
+        return [dict(row) for row in rows]

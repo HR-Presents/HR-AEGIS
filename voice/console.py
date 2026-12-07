@@ -78,6 +78,10 @@ def main():
 
                     result = conversation.handle_audio(sample)
 
+                    if result["status"] == "stop":
+                        speech.speak("Listening stopped.")
+                        break
+
                     if result["status"] == "no_speech":
                         print("No speech detected.")
                         continue
@@ -108,3 +112,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
