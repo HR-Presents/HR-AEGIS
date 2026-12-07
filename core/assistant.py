@@ -131,6 +131,22 @@ class AssistantSession:
             self.remember(message, result["response"])
             return result
 
+        from agents.coding.project_intent import project_objective
+
+        project_goal = project_objective(message)
+
+        if project_goal is not None:
+            from core.project_engineering import execute_project
+
+            result = execute_project(
+                self.inference,
+                project_goal,
+                self.execution.journal,
+            )
+
+            self.remember(message, result["response"])
+            return result
+
         capability = route_instruction(message)
 
         if capability:
