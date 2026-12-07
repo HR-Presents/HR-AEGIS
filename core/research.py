@@ -1,4 +1,4 @@
-﻿"""Shared assistant research integration."""
+"""Shared assistant research integration."""
 
 from uuid import uuid4
 
@@ -11,7 +11,8 @@ def execute_research(inference, query, journal):
 
     journal.record(task_id, "research", "planned")
 
-    discovery = SearchDiscovery()
+    from agents.research.browser_discovery import create_discovery
+    discovery = create_discovery()
 
     try:
         journal.record(task_id, "research", "executing")
