@@ -115,6 +115,22 @@ class AssistantSession:
             self.remember(message, result["response"])
             return result
 
+        from agents.research.deep_intent import deep_research_objective
+
+        deep_question = deep_research_objective(message)
+
+        if deep_question is not None:
+            from core.deep_research import execute_deep_research
+
+            result = execute_deep_research(
+                self.inference,
+                deep_question,
+                self.execution.journal,
+            )
+
+            self.remember(message, result["response"])
+            return result
+
         capability = route_instruction(message)
 
         if capability:
