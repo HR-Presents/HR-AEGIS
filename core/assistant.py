@@ -1,4 +1,4 @@
-﻿"""Shared voice and chatbot intelligence."""
+"""Shared voice and chatbot intelligence."""
 
 from collections import deque
 
@@ -83,6 +83,20 @@ class AssistantSession:
 
             result = execute_desktop(
                 message, self.execution.journal
+            )
+
+            self.remember(message, result["response"])
+            return result
+
+        from agents.windows.planner import eligible
+
+        if eligible(message):
+            from core.desktop_planning import execute_planned_desktop
+
+            result = execute_planned_desktop(
+                self.inference,
+                message,
+                self.execution.journal,
             )
 
             self.remember(message, result["response"])
