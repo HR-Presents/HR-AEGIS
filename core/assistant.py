@@ -76,6 +76,18 @@ class AssistantSession:
             self.remember(message, result["response"])
             return result
 
+        from agents.windows.intent import desktop_plan
+
+        if desktop_plan(message) is not None:
+            from core.windows import execute_desktop
+
+            result = execute_desktop(
+                message, self.execution.journal
+            )
+
+            self.remember(message, result["response"])
+            return result
+
         capability = route_instruction(message)
 
         if capability:
@@ -143,5 +155,6 @@ class AssistantSession:
 
 def respond(inference, message):
     return AssistantSession(inference).respond(message)
+
 
 
