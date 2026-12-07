@@ -1,0 +1,1 @@
+﻿"""Local internet research capabilities."""
