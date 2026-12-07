@@ -61,6 +61,21 @@ class AssistantSession:
             self.remember(message, result["response"])
             return result
 
+        from agents.research.intent import research_objective
+        from core.research import execute_research
+
+        query = research_objective(message)
+
+        if query is not None:
+            result = execute_research(
+                self.inference,
+                query,
+                self.execution.journal,
+            )
+
+            self.remember(message, result["response"])
+            return result
+
         capability = route_instruction(message)
 
         if capability:
@@ -128,4 +143,5 @@ class AssistantSession:
 
 def respond(inference, message):
     return AssistantSession(inference).respond(message)
+
 

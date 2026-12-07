@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 
 import re
+from agents.research.relevance import relevant_excerpt
 
 from agents.research.search import search
 from agents.research.network import fetch
@@ -87,7 +88,7 @@ class ResearchAgent:
             for i, source in enumerate(sources, 1):
                 evidence.append(
                     f"[{i}] {source['title'][:80]}\n"
-                    + source["text"][:budget]
+                    + relevant_excerpt(source["text"], query, budget)
                 )
 
             candidate = [
@@ -148,3 +149,4 @@ class ResearchAgent:
                 for i, source in enumerate(sources, 1)
             ],
         }
+

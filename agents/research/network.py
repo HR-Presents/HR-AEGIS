@@ -103,7 +103,7 @@ def fetch(url):
                 target,
                 headers={
                     "User-Agent": "AEGIS-Research/0.1",
-                    "Accept": "text/html,text/plain",
+                    "Accept": "text/html,text/plain,application/json",
                     "Accept-Encoding": "identity",
                     "Connection": "close",
                 },
@@ -131,7 +131,7 @@ def fetch(url):
 
             if not content_type.startswith(
                 ("text/html", "text/plain",
-                 "application/xhtml+xml")
+                 "application/xhtml+xml", "application/json")
             ):
                 raise ValueError("Unsupported content type")
 
@@ -158,3 +158,4 @@ def fetch(url):
             connection.close()
 
     raise RuntimeError("Redirect limit exceeded")
+
