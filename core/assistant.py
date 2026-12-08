@@ -7,6 +7,12 @@ from core.journal import TaskJournal
 from core.execution import ExecutionEngine
 from core.capabilities import register_capabilities
 from core.router import route_instruction
+from core.intelligence import (
+    CAPABILITIES,
+    IDENTITY_CONTEXT,
+    capability_question,
+    system_intent,
+)
 
 
 SYSTEM = (
@@ -46,6 +52,13 @@ class AssistantSession:
         if not isinstance(message, str) or not message.strip():
             raise ValueError("Empty instruction")
 
+        if capability_question(message):
+            self.remember(message, CAPABILITIES)
+            return {
+                "response": CAPABILITIES,
+                "model": "capability-awareness",
+            }
+
         from agents.coding.intent import programming_objective
         from core.programming import execute_programming
 
@@ -76,42 +89,15 @@ class AssistantSession:
             self.remember(message, result["response"])
             return result
 
-        from agents.windows.intent import desktop_plan
+        from core.windows_dispatch import dispatch_windows
 
-        if desktop_plan(message) is not None:
-            from core.windows import execute_desktop
+        result = dispatch_windows(
+            self.inference,
+            message,
+            self.execution.journal,
+        )
 
-            result = execute_desktop(
-                message, self.execution.journal
-            )
-
-            self.remember(message, result["response"])
-            return result
-
-        from agents.windows.planner import eligible
-
-        if eligible(message):
-            from core.desktop_planning import execute_planned_desktop
-
-            result = execute_planned_desktop(
-                self.inference,
-                message,
-                self.execution.journal,
-            )
-
-            self.remember(message, result["response"])
-            return result
-
-        from agents.windows.observation_intent import observation_request
-
-        if observation_request(message) is not None:
-            from core.observation import execute_observation
-
-            result = execute_observation(
-                message,
-                self.execution.journal,
-            )
-
+        if result is not None:
             self.remember(message, result["response"])
             return result
 
@@ -149,6 +135,11 @@ class AssistantSession:
 
         capability = route_instruction(message)
 
+        if capability is None and system_intent(
+            message, self.inference
+        ):
+            capability = "system_information"
+
         if capability:
             task = self.execution.run(
                 capability,
@@ -162,8 +153,8 @@ class AssistantSession:
                     f"Your computer runs {data['operating_system']} "
                     f"{data['release']}, with "
                     f"{data['logical_processors']} logical processors "
-                    f"and {data['memory_total_gib']} gigabytes of RAM. "
-                    f"{data['memory_available_gib']} gigabytes "
+                    f"and {data['memory_total_gib']} GiB of RAM. "
+                    f"{data['memory_available_gib']} GiB "
                     "are currently available."
                 )
             else:
@@ -179,7 +170,7 @@ class AssistantSession:
                 "task": task,
             }
 
-        system = SYSTEM
+        system = SYSTEM + ' ' + IDENTITY_CONTEXT
 
         if self.voice:
             system += (
