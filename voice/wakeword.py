@@ -26,66 +26,77 @@ class WakeGate:
 
 
 class WakeDetector:
+    """Offline keyword spotting with bounded microphone sessions."""
+
     def __init__(self):
-        import openwakeword
-        from openwakeword.model import Model
+        from pocketsphinx import Decoder
 
-        root = Path(openwakeword.__file__).parent
-        models = list(root.rglob("hey_jarvis_v0.1.onnx"))
-
-        if len(models) != 1:
-            raise RuntimeError("Wake-word model unavailable")
-
-        self.model = Model(
-            wakeword_models=[str(models[0])],
-            inference_framework="onnx",
-        )
+        self.Decoder = Decoder
 
     def wait(self, stop_event, threshold=0.35, seconds=20):
-        import numpy as np
         import sounddevice as sd
 
         if not 1 <= seconds <= 30:
             raise ValueError("Invalid listening duration")
 
-        gate = WakeGate(threshold)
-        self.model.reset()
-        deadline = time.monotonic() + seconds
+        if not 0.2 <= threshold <= 0.9:
+            raise ValueError("Invalid wake threshold")
 
         if stop_event.is_set():
             return False
 
-        with sd.InputStream(
-            samplerate=16000,
-            channels=1,
-            dtype="int16",
-            blocksize=1280,
-        ) as stream:
+        # PocketSphinx thresholds are not neural confidence scores.
+        # These are provisional keyword sensitivity settings.
+        sensitivity = (
+            1e-30 if threshold >= 0.6 else 1e-20
+        )
 
-            while time.monotonic() < deadline:
-                if stop_event.is_set():
-                    return False
+        decoder = self.Decoder(
+            keyphrase="hey aegis",
+            kws_threshold=sensitivity,
+            samprate=16000,
+            loglevel="ERROR",
+        )
 
-                audio, overflow = stream.read(1280)
+        deadline = time.monotonic() + seconds
 
-                if stop_event.is_set():
-                    return False
+        decoder.start_utt()
 
-                if overflow:
-                    self.model.reset()
-                    gate.reset()
-                    continue
+        try:
+            with sd.RawInputStream(
+                samplerate=16000,
+                channels=1,
+                dtype="int16",
+                blocksize=1280,
+            ) as stream:
 
-                scores = self.model.predict(
-                    np.asarray(audio).reshape(-1)
-                )
+                while time.monotonic() < deadline:
+                    if stop_event.is_set():
+                        return False
 
-                score = max(
-                    (float(v) for v in scores.values()),
-                    default=0.0,
-                )
+                    audio, overflow = stream.read(1280)
 
-                if gate.accept(score):
-                    return not stop_event.is_set()
+                    if stop_event.is_set():
+                        return False
 
-        return False
+                    if overflow:
+                        decoder.end_utt()
+                        decoder.start_utt()
+                        continue
+
+                    decoder.process_raw(
+                        bytes(audio), False, False
+                    )
+
+                    hypothesis = decoder.hyp()
+
+                    if hypothesis is not None:
+                        phrase = hypothesis.hypstr.lower().strip()
+
+                        if phrase == "hey aegis":
+                            return not stop_event.is_set()
+
+            return False
+
+        finally:
+            decoder.end_utt()

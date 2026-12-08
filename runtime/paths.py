@@ -1,4 +1,4 @@
-﻿"""Independent runtime asset resolution."""
+"""Independent runtime asset resolution."""
 
 import os
 from pathlib import Path
@@ -36,10 +36,6 @@ def runtime_assets(root=None):
         "executable": executables[0],
         "models": root / "models",
         "whisper": root / "assets" / "whisper" / "base.en",
-        "piper": (
-            root / "assets" / "models" / "piper"
-            / "en_GB-alan-medium.onnx"
-        ),
     }
 
     required = [
@@ -48,8 +44,6 @@ def runtime_assets(root=None):
         assets["whisper"] / "model.bin",
         assets["whisper"] / "config.json",
         assets["whisper"] / "tokenizer.json",
-        assets["piper"],
-        Path(str(assets["piper"]) + ".json"),
     ]
 
     for path in required:

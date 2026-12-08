@@ -7,8 +7,7 @@ from pathlib import Path
 
 
 class SpeechEngine:
-    def __init__(self, piper_model, whisper_model="base.en", cpu_threads=4):
-        self.piper_model = Path(piper_model)
+    def __init__(self, piper_model=None, whisper_model="base.en", cpu_threads=4):
         self.whisper_model = whisper_model
 
         if type(cpu_threads) is not int or not 1 <= cpu_threads <= 6:
@@ -16,7 +15,6 @@ class SpeechEngine:
 
         self.cpu_threads = cpu_threads
         self._whisper = None
-        self._piper = None
         self._stt_lock = threading.Lock()
         self._tts_lock = threading.Lock()
 
@@ -34,22 +32,6 @@ class SpeechEngine:
             )
 
         return self._whisper
-
-    def _load_piper(self):
-        if self._piper is None:
-            from piper import PiperVoice
-
-            if not self.piper_model.is_file():
-                raise FileNotFoundError("Piper model missing")
-
-            config = Path(str(self.piper_model) + ".json")
-
-            if not config.is_file():
-                raise FileNotFoundError("Piper configuration missing")
-
-            self._piper = PiperVoice.load(str(self.piper_model))
-
-        return self._piper
 
     def transcribe(self, audio_path):
         path = Path(audio_path)
@@ -79,6 +61,10 @@ class SpeechEngine:
         return result
 
     def synthesize(self, text):
+        import tempfile
+        import pythoncom
+        import win32com.client
+
         if not isinstance(text, str):
             raise ValueError("Invalid speech text")
 
@@ -87,15 +73,87 @@ class SpeechEngine:
         if not text or len(text) > 2000:
             raise ValueError("Invalid speech length")
 
-        output = io.BytesIO()
-
         with self._tts_lock:
-            voice = self._load_piper()
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "speech.wav"
 
-            with wave.open(output, "wb") as wav:
-                voice.synthesize_wav(text, wav)
+                pythoncom.CoInitialize()
 
-        return output.getvalue()
+                speaker = None
+                stream = None
+
+                try:
+                    speaker = win32com.client.Dispatch(
+                        "SAPI.SpVoice"
+                    )
+
+                    voices = speaker.GetVoices()
+                    selected = None
+
+                    for index in range(voices.Count):
+                        voice = voices.Item(index)
+                        name = voice.GetDescription()
+
+                        if "Microsoft David" in name:
+                            selected = voice
+                            break
+
+                        if selected is None and "English" in name:
+                            selected = voice
+
+                    if selected is None:
+                        raise RuntimeError(
+                            "English Windows speech voice unavailable"
+                        )
+
+                    speaker.Voice = selected
+                    speaker.Rate = 0
+                    speaker.Volume = 100
+
+                    stream = win32com.client.Dispatch(
+                        "SAPI.SpFileStream"
+                    )
+
+                    stream.Format.Type = 22
+                    stream.Open(str(path), 3, False)
+
+                    speaker.AudioOutputStream = stream
+
+                    # SVSFIsNotXML: treat input as plain text.
+                    speaker.Speak(text, 16)
+
+                    stream.Close()
+                    stream = None
+
+                    speaker = None
+                    selected = None
+                    voices = None
+                    voice = None
+
+                finally:
+                    if stream is not None:
+                        try:
+                            stream.Close()
+                        except Exception:
+                            pass
+
+                    stream = None
+                    speaker = None
+                    pythoncom.CoUninitialize()
+
+                data = path.read_bytes()
+
+                with wave.open(io.BytesIO(data), "rb") as audio:
+                    if (
+                        audio.getsampwidth() != 2
+                        or audio.getnchannels() != 1
+                        or audio.getnframes() == 0
+                    ):
+                        raise RuntimeError(
+                            "Invalid native speech output"
+                        )
+
+                return data
 
     def speak(self, text):
         import winsound

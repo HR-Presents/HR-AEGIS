@@ -578,7 +578,6 @@ def main():
             )
 
             speech = SpeechEngine(
-                assets["piper"],
                 whisper_model=str(assets["whisper"]),
                 cpu_threads=profile["speech_threads"],
             )
