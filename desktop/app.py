@@ -12,9 +12,10 @@ DATA_ROOT = (
     / "AEGIS-Data"
 )
 DATA_ROOT.mkdir(parents=True, exist_ok=True)
-os.chdir(DATA_ROOT)
-
+# Import WebView before changing the working directory.
 import webview
+
+os.chdir(DATA_ROOT)
 
 from runtime.hardware import detect_hardware, select_profile
 from runtime.inference import LocalInference
@@ -247,14 +248,29 @@ class DesktopBridge:
                 self._level = 0.0
                 self._phase = 'Transcribing'
 
-                transcript = self._speech.transcribe(
-                    path
-                )['text'].strip()
+                from voice.quality import assess_transcript
+
+                speech_result = self._speech.transcribe(path)
+                speech_quality = assess_transcript(speech_result)
+                transcript = speech_result["text"].strip()
 
             if self._stop.is_set():
                 return {'ok': True, 'stopped': True}
 
-            if not transcript:
+            if speech_quality == "uncertain":
+                self._pending = (
+                    "I didn't catch that clearly. "
+                    "Could you repeat it?"
+                )
+
+                return {
+                    "ok": True,
+                    "response": self._pending,
+                    "transcription": "",
+                    "speech_quality": "uncertain",
+                }
+
+            if speech_quality == "no_speech":
                 return {'ok': True, 'idle': True}
 
             normalized = transcript.lower().strip(" .!?")
@@ -547,7 +563,14 @@ def main():
                 65, "Restoring execution environment"
             )
 
-            session = AssistantSession(inference)
+            from memory.store import MemoryStore
+
+            session = AssistantSession(
+                inference,
+                memory=MemoryStore(
+                    DATA_ROOT / "memory" / "personal.sqlite3"
+                ),
+            )
             session.execution.journal.recover_interrupted()
 
             bridge.update_startup(

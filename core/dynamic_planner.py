@@ -1,6 +1,7 @@
-﻿import json
+import json
 import re
 from uuid import uuid4
+from core.cancellation import checkpoint, TaskCancelled
 
 TOOLS = {
     "system_information": "Operating system, CPU count and RAM",
@@ -83,6 +84,8 @@ def execute(session, message):
 
     try:
         tools = plan(session.inference, message)
+    except TaskCancelled:
+        raise
     except Exception:
         tools = ["hardware", "gpu"]
         fallback = True
@@ -99,6 +102,8 @@ def execute(session, message):
         status = "unverified"
 
         try:
+            checkpoint()
+
             if tool == "system_information":
                 result = dispatch(session, {
                     "capability": "system",
@@ -122,6 +127,12 @@ def execute(session, message):
                     + tool.replace("_", " ") + " readings."
                 )
 
+        except TaskCancelled:
+            journal.record(
+                task_id, "diagnostic_plan", "cancelled",
+                {"history": history},
+            )
+            raise
         except Exception:
             answers.append(
                 "I couldn't retrieve "

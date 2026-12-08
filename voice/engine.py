@@ -70,14 +70,13 @@ class SpeechEngine:
                 language="en",
             )
 
-            text = " ".join(
-                segment.text.strip() for segment in segments
-            ).strip()
+            from voice.quality import assess_segments
 
-        return {
-            "text": text,
-            "language": info.language,
-        }
+            result = assess_segments(segments)
+
+        result["language"] = info.language
+
+        return result
 
     def synthesize(self, text):
         if not isinstance(text, str):

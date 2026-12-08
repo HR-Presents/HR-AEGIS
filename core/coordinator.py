@@ -262,6 +262,11 @@ def dispatch(session, step):
 def coordinate(session, message):
     try:
         plan = build_plan(message)
+
+        if plan is None:
+            from core.objective_planner import expand_objective
+            plan = expand_objective(message)
+
     except ValueError as exc:
         return {
             "response": "Multi-step task rejected: " + str(exc),
@@ -293,8 +298,11 @@ def coordinate(session, message):
 
             check_cancel()
 
-            result = dispatch(session, step)
-            status = outcome(step["capability"], result)
+            from core.objective_planner import execute_step
+
+            result, status = execute_step(
+                session, step, dispatch, outcome
+            )
 
             child = result.get("task") or {}
             child_id = result.get("task_id") or child.get("task_id")

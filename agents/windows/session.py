@@ -14,8 +14,17 @@ from agents.windows.native import check_cancel
 
 class InteractionSession:
 
-    def __init__(self, identity):
+    def __init__(self, identity, native_identity=None):
         self.identity = identity
+        self.native_identity = native_identity
+
+        if native_identity is not None:
+            from agents.windows.native import guard
+
+            if native_identity["hwnd"] != identity["hwnd"]:
+                raise PermissionError("Window binding mismatch")
+
+            guard(native_identity)
         self.snapshot_id = None
         self.controls = {}
         self.created = 0
@@ -31,7 +40,17 @@ class InteractionSession:
         if actual["minimized"]:
             raise RuntimeError("Target minimized")
 
+        if self.native_identity is not None:
+            from agents.windows.native import guard
+            guard(self.native_identity)
+
         return actual
+
+    def content_pid(self, actual):
+        if self.native_identity is not None:
+            return self.native_identity["content"]["pid"]
+
+        return actual["process"]["pid"]
 
     def fingerprint(self, control):
         info = control.element_info
@@ -65,7 +84,7 @@ class InteractionSession:
             try:
                 info = control.element_info
 
-                if info.process_id != actual["process"]["pid"]:
+                if info.process_id != self.content_pid(actual):
                     continue
 
                 if info.control_type not in {
@@ -93,6 +112,7 @@ class InteractionSession:
 
                 elements.append({
                     "id": element_id,
+                    "enabled": True,
                     "type": info.control_type,
                     "name": (
                         "" if info.control_type in {

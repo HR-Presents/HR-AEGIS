@@ -33,10 +33,11 @@ SYSTEM = (
 
 
 class AssistantSession:
-    def __init__(self, inference, voice=False, journal=None):
+    def __init__(self, inference, voice=False, journal=None, memory=None):
         self.inference = inference
         self.voice = voice
         self.history = deque(maxlen=8)
+        self.memory = memory
 
         registry = ToolRegistry()
         register_capabilities(registry)
@@ -68,6 +69,15 @@ class AssistantSession:
             raise ValueError("Empty instruction")
 
         message = normalize_instruction(message)
+
+        if self.memory is not None:
+            from memory.commands import handle_memory
+
+            memory_result = handle_memory(self.memory, message)
+
+            if memory_result is not None:
+                self.history.clear()
+                return memory_result
 
         if capability_question(message):
             self.remember(message, CAPABILITIES)
@@ -173,6 +183,14 @@ class AssistantSession:
             self.remember(message, result["response"])
             return result
 
+        from core.semantic_objective import execute as execute_objective
+
+        objective_result = execute_objective(self, message)
+
+        if objective_result is not None:
+            self.remember(message, objective_result["response"])
+            return objective_result
+
         capability = route_instruction(message)
 
         if capability is None and system_intent(
@@ -245,6 +263,12 @@ class AssistantSession:
 
         system = SYSTEM + ' ' + IDENTITY_CONTEXT
 
+        from memory.context import memory_context
+
+        contextual_memory = memory_context(
+            self.memory, message
+        )
+
         if self.voice:
             system += (
                 " This is a spoken conversation. "
@@ -267,7 +291,7 @@ class AssistantSession:
 
         while True:
             messages = [
-                {"role": "system", "content": system},
+                {"role": "system", "content": system + contextual_memory},
                 *self.history,
                 {"role": "user", "content": message},
             ]
@@ -282,6 +306,10 @@ class AssistantSession:
                 break
 
             except ValueError:
+                if contextual_memory:
+                    contextual_memory = ""
+                    continue
+
                 if not self.history:
                     raise
 

@@ -14,6 +14,7 @@ from agents.research.providers import (
     openalex_search,
 )
 from agents.research.agent import ResearchAgent
+from agents.research.official_sources import official_search
 from agents.research.relevance import keywords
 
 
@@ -113,6 +114,7 @@ class DeepResearch:
 
     def __init__(self, inference, providers=None):
         self.inference = inference
+        self.use_official_sources = providers is None
 
         self.providers = providers if providers is not None else [
             ("duckduckgo", search),
@@ -186,11 +188,20 @@ class DeepResearch:
                 pool.map(self.discover_one, jobs)
             )
 
-        candidates = rank_urls([
+        official = (
+            official_search(question)
+            if self.use_official_sources else []
+        )
+
+        discovered = [
             url
             for item in discovery
             for url in item["urls"]
-        ])
+        ]
+
+        candidates = list(dict.fromkeys(
+            official + rank_urls(discovered)
+        ))[:6]
 
         agent = ResearchAgent(
             self.inference,

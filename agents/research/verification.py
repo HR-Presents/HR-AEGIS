@@ -2,6 +2,42 @@
 """Bounded local-model evidence assessment."""
 
 import json
+
+from core.structured_inference import structured_chat
+
+ASSESSMENT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "claims": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "claim": {"type": "string"},
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "supported",
+                            "conflicting",
+                            "unsupported",
+                        ],
+                    },
+                    "sources": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                    },
+                },
+                "required": ["claim", "status", "sources"],
+                "additionalProperties": False,
+            },
+        },
+        "followup": {"type": "string"},
+    },
+    "required": ["claims", "followup"],
+    "additionalProperties": False,
+}
 import re
 
 from urllib.parse import urlsplit
@@ -185,7 +221,12 @@ def assess_claims(inference, question, answer, pages):
             continue
 
         try:
-            result = inference.chat(messages)
+            result = structured_chat(
+                inference,
+                messages,
+                ASSESSMENT_SCHEMA,
+                max_tokens=512,
+            )
 
             return parse_assessment(
                 result["response"], sources, question
@@ -229,7 +270,7 @@ def apply_assessment(result, assessment):
         result["status"] = "assessment_unavailable"
         result["answer"] += (
             "\n\nThe supporting claims could not "
-            "be independently assessed by the local model."
+            "be assessed by the local model."
         )
 
     elif assessment.get("conflicting"):

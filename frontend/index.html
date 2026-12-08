@@ -838,6 +838,11 @@ function add(role,text){
     item.append(label,content);
     history.append(item);
 
+    // Bound rendered history to prevent DOM growth.
+    while(history.children.length>100){
+        history.firstElementChild.remove();
+    }
+
         document.body.classList.add('has-messages');
 
         if(role==='assistant'){
@@ -854,7 +859,10 @@ async function speak(result){
     if(cancelled||!result.ok||!result.response)return;
     setPhase('Preparing speech');
     const audio=await window.pywebview.api.play();
-    if(!audio.ok)hint.textContent=audio.error;
+    if(!audio.ok&&!cancelled){
+        hint.textContent=audio.error||
+            'Speech playback unavailable.';
+    }
 }
 
 async function cancel(){
@@ -962,6 +970,9 @@ async function submit(){
     try{
         setPhase('Processing');
         const result=await window.pywebview.api.submit(text);
+
+        if(cancelled)return;
+
         add('assistant',result.ok?result.response:result.error);
         await speak(result);
     }catch(error){
@@ -1029,7 +1040,7 @@ if(window.pywebview?.api)connect();
 
 let polling=false;
 setInterval(async()=>{
-    if(!ready||!busy||polling)return;
+    if(!ready||!busy||polling||document.hidden)return;
     polling=true;
     try{
         const activity=await window.pywebview.api.activity();
@@ -1040,17 +1051,21 @@ setInterval(async()=>{
             Math.max(0,Math.min(1,Number(activity.bands?.[i])||0))
         );
     }catch{}finally{polling=false}
-},75);
+},120);
 
 // PULSE: lightweight audio-driven Canvas renderer.
-const count=101;
+const count=
+    navigator.hardwareConcurrency<=4?71:101;
 const heights=new Float32Array(count);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 let width=1,height=1,last=0,dirty=true;
 
 function resize(){
     const rect=canvas.getBoundingClientRect();
-    const dpr=Math.min(devicePixelRatio||1,1.5);
+    const dpr=Math.min(
+        devicePixelRatio||1,
+        navigator.hardwareConcurrency<=4?1:1.5
+    );
     width=rect.width;
     height=rect.height;
     canvas.width=Math.max(1,Math.round(width*dpr));
@@ -1064,7 +1079,15 @@ resize();
 function render(now){
     requestAnimationFrame(render);
 
-    if(document.hidden||now-last<33)return;
+    if(document.hidden)return;
+
+    const activeAudio=
+        phase==='Listening'||phase==='Speaking';
+
+    // Keep audio responsive, reduce standby rendering.
+    const frameInterval=activeAudio?33:100;
+
+    if(now-last<frameInterval)return;
     last=now;
 
     const live=phase==='Listening'||phase==='Speaking';

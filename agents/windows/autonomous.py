@@ -38,6 +38,7 @@ class AutonomousExecutor:
                     item
                     for item in snapshot["elements"]
                     if item["automation_id"] in allowed
+                    and item.get("enabled", True) is True
                 ]
 
                 if not candidates:
@@ -78,6 +79,7 @@ class AutonomousExecutor:
                         == selected["automation_id"]
                     and item["type"] == selected["type"]
                     and item["name"] == selected["name"]
+                    and item.get("enabled", True) is True
                 ]
 
                 if len(current) != 1:
@@ -105,6 +107,13 @@ class AutonomousExecutor:
                 )
 
                 entry["status"] = result["status"]
+
+                if result["status"] not in {
+                    "invoked", "verified"
+                }:
+                    raise RuntimeError(
+                        "Intermediate action was not confirmed"
+                    )
 
                 snapshot = result["observation"]
 

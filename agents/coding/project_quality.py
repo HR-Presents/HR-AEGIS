@@ -3,7 +3,10 @@
 import json
 import ast
 
+from agents.coding.structured_generation import generate
+
 from agents.coding.project import validate_source
+from agents.coding.compatibility import require_compatible
 from agents.coding.workspace import CodingWorkspace
 from agents.coding.project_revisions import ProjectRevisions
 from agents.coding.project_runner import (
@@ -214,16 +217,20 @@ class ProjectQuality:
             }, ensure_ascii=False)
 
             try:
-                response = self.inference.chat([
-                    {
-                        "role": "system",
-                        "content": REPAIR_SYSTEM,
-                    },
-                    {
-                        "role": "user",
-                        "content": prompt,
-                    },
-                ])
+                response = generate(
+                    self.inference,
+                    [
+                        {
+                            "role": "system",
+                            "content": REPAIR_SYSTEM,
+                        },
+                        {
+                            "role": "user",
+                            "content": prompt,
+                        },
+                    ],
+                    "repair",
+                )
 
                 patch = json.loads(response["response"])
 
@@ -248,6 +255,8 @@ class ProjectQuality:
 
                 if source == files[name]:
                     raise ValueError("Repair made no changes")
+
+                require_compatible(files[name], source)
 
                 revisions.checkpoint(names)
 

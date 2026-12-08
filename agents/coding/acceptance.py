@@ -1,6 +1,8 @@
 """Generate bounded functional acceptance tests."""
 
 import ast
+
+from agents.coding.structured_generation import generate
 import json
 
 from agents.coding.quality_checks import (
@@ -86,10 +88,14 @@ def generate_source_acceptance(inference, root):
                 "feedback": feedback,
             })
 
-            result = inference.chat([
-                {"role": "system", "content": SYSTEM},
-                {"role": "user", "content": prompt},
-            ])
+            result = generate(
+                inference,
+                [
+                    {"role": "system", "content": SYSTEM},
+                    {"role": "user", "content": prompt},
+                ],
+                "source",
+            )
 
             return validate_acceptance(result["response"])
 

@@ -1,4 +1,4 @@
-﻿"""Voice adapter for the shared intelligence engine."""
+"""Voice adapter for the shared intelligence engine."""
 
 from core.assistant import AssistantSession
 
@@ -12,9 +12,22 @@ class VoiceConversation:
 
     def handle_audio(self, audio_path):
         transcript = self.speech.transcribe(audio_path)
-        message = transcript["text"]
+        from voice.quality import assess_transcript
 
-        if not message:
+        message = transcript["text"]
+        quality = assess_transcript(transcript)
+
+        if quality == "uncertain":
+            return {
+                "status": "uncertain",
+                "response": (
+                    "I didn't catch that clearly. "
+                    "Could you repeat it?"
+                ),
+                "transcription": "",
+            }
+
+        if quality == "no_speech":
             return {
                 "status": "no_speech",
                 "transcription": "",

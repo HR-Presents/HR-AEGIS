@@ -5,7 +5,7 @@ import hashlib
 import re
 
 from urllib.parse import urlsplit
-from agents.research.relevance import keywords
+from agents.research.relevance import normalized_terms, relevant_excerpt
 
 
 def fingerprint(text):
@@ -16,7 +16,7 @@ def fingerprint(text):
 
 
 def rank_evidence(pages, question, limit=3):
-    terms = keywords(question)
+    terms = normalized_terms(question)
     candidates = []
     seen = set()
 
@@ -32,7 +32,7 @@ def rank_evidence(pages, question, limit=3):
 
         seen.add(digest)
 
-        matches = keywords(
+        matches = normalized_terms(
             page["title"] + " " + text
         ).intersection(terms)
 
@@ -42,31 +42,40 @@ def rank_evidence(pages, question, limit=3):
         candidate = dict(page)
         candidate["fingerprint"] = digest
         candidate["relevance"] = len(matches)
+
+        title_matches = normalized_terms(page["title"]) & terms
+        passage = relevant_excerpt(text, question, 1000)
+        passage_matches = normalized_terms(passage) & terms
+
+        candidate["ranking_score"] = (
+            len(matches) * 3
+            + len(title_matches) * 2
+            + len(passage_matches) * 5
+        )
         candidate["domain"] = (
             urlsplit(page["url"]).hostname or ""
         )
 
         candidates.append(candidate)
 
-    candidates.sort(
-        key=lambda item: item["relevance"],
-        reverse=True,
-    )
-
     selected = []
-    remaining = []
     domains = set()
 
-    for candidate in candidates:
-        domain = candidate["domain"]
+    while candidates and len(selected) < limit:
+        best = max(
+            range(len(candidates)),
+            key=lambda i: (
+                candidates[i]["ranking_score"]
+                + (2 if candidates[i]["domain"]
+                   not in domains else 0)
+            ),
+        )
 
-        if domain not in domains:
-            selected.append(candidate)
-            domains.add(domain)
-        else:
-            remaining.append(candidate)
+        candidate = candidates.pop(best)
+        selected.append(candidate)
+        domains.add(candidate["domain"])
 
-    return (selected + remaining)[:limit]
+    return selected
 
 
 def audit_citations(answer, sources):

@@ -1,6 +1,8 @@
-﻿"""Local AI programming planner with bounded repair."""
+"""Local AI programming planner with bounded repair."""
 
 import ast
+
+from agents.coding.structured_generation import generate
 import json
 from pathlib import Path
 
@@ -53,10 +55,14 @@ class ProgrammingAgent:
                     + "\nGenerate a corrected complete module."
                 )
 
-            result = self.inference.chat([
-                {"role": "system", "content": SYSTEM},
-                {"role": "user", "content": prompt},
-            ])
+            result = generate(
+                self.inference,
+                [
+                    {"role": "system", "content": SYSTEM},
+                    {"role": "user", "content": prompt},
+                ],
+                "module",
+            )
 
             try:
                 plan = json.loads(result["response"])

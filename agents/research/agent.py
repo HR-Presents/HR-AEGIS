@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import re
 from agents.research.evidence import rank_evidence, audit_citations
 from agents.research.cache import CACHE
+from agents.research.result_selection import select_result
 from agents.research.assessment import assess_answer
 from agents.research.verification import (
     assess_claims, needs_followup, apply_assessment,
@@ -13,6 +14,7 @@ from agents.research.verification import (
 from agents.research.relevance import relevant_excerpt
 
 from agents.research.search import search
+from agents.research.official_sources import official_search
 from agents.research.network import fetch
 from agents.research.extract import extract_evidence
 
@@ -38,7 +40,18 @@ class ResearchAgent:
         fetcher=fetch,
     ):
         self.inference = inference
-        self.search_provider = search_provider
+        if search_provider is search:
+            def discover_with_official(question):
+                official = official_search(question)
+
+                if official:
+                    return official
+
+                return search(question)
+
+            self.search_provider = discover_with_official
+        else:
+            self.search_provider = search_provider
         self.fetcher = fetcher
 
     def _retrieve(self, url):
@@ -226,10 +239,15 @@ class ResearchAgent:
                     extra_urls=new_urls + urls,
                 )
 
-                retry["followup_performed"] = True
-                retry["followup_query"] = followup
+                selected = select_result(
+                    research_result, retry
+                )
 
-                return retry
+                selected["followup_performed"] = True
+                selected["followup_query"] = followup
+                selected["followup_status"] = retry["status"]
+
+                return selected
 
         research_result["followup_performed"] = False
 
@@ -242,6 +260,11 @@ class ResearchAgent:
         from agents.research.providers import (
             crossref_search,
         )
+
+        official = official_search(query)
+
+        if official:
+            return official
 
         providers = [
             self.search_provider,

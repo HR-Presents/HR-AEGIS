@@ -33,6 +33,13 @@ ALLOWED = {
 
 
 def application_intent(message):
+    from agents.windows.workflow_intent import workflow_intent
+
+    workflow = workflow_intent(message)
+
+    if workflow is not None:
+        return workflow
+
     if not isinstance(message, str):
         return None
 
@@ -222,12 +229,21 @@ def execute_application(request, journal):
             native_identity["hwnd"]
         )
 
-        session = InteractionSession(identity)
+        session = InteractionSession(
+            identity, native_identity=native_identity
+        )
         session.activate()
 
-        result = execute_steps(
-            request, session, native_identity
-        )
+        if request.get("workflow") == "calculator_mode":
+            from agents.windows.calculator_modes import execute_mode
+
+            result = execute_mode(
+                request, session, native_identity
+            )
+        else:
+            result = execute_steps(
+                request, session, native_identity
+            )
 
         if result["status"] == "verified":
             answer = "Completed and verified the requested actions."
@@ -248,10 +264,11 @@ def execute_application(request, journal):
         result = {
             "status": "incomplete",
             "error_type": type(exc).__name__,
+            "reason": str(exc)[:200],
         }
 
         answer = (
-            "I could not establish a unique application window."
+            "I could not complete the application workflow."
         )
 
     finally:

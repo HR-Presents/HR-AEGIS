@@ -92,13 +92,20 @@ class LocalInference:
             "options": options,
         }
 
-    def chat(self, messages, max_tokens=None):
+    def chat(self, messages, max_tokens=None, response_schema=None):
         from core.cancellation import checkpoint
 
         checkpoint()
         payload = self.build_payload(
             messages, max_tokens=max_tokens
         )
+
+        if response_schema is not None:
+            if type(response_schema) is not dict:
+                raise ValueError("Invalid response schema")
+
+            payload["format"] = response_schema
+            payload["options"]["temperature"] = 0
 
         with self.lock:
             response = self.client.post(

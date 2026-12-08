@@ -1,4 +1,4 @@
-﻿"""Bounded local AI selection of observed controls."""
+"""Bounded local AI selection of observed controls."""
 
 import json
 
@@ -57,17 +57,48 @@ class InteractionPlanner:
             raise ValueError("Invalid objective length")
 
         # Keep the context bounded for small local models.
-        candidates = elements[:25]
+        candidates = [
+            item for item in elements
+            if item.get("enabled", True) is True
+        ][:12]
+
+        if not candidates:
+            return None
 
         payload = json.dumps({
             "objective": objective,
             "observed_controls": candidates,
         })
 
-        result = self.inference.chat([
-            {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": payload},
-        ])
+        from core.structured_inference import structured_chat
+
+        schema = {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["invoke", "stop"],
+                },
+                "id": {
+                    "type": "string",
+                    "enum": [""] + [
+                        item["id"] for item in candidates
+                    ],
+                },
+            },
+            "required": ["action", "id"],
+            "additionalProperties": False,
+        }
+
+        result = structured_chat(
+            self.inference,
+            [
+                {"role": "system", "content": SYSTEM},
+                {"role": "user", "content": payload},
+            ],
+            schema,
+            max_tokens=96,
+        )
 
         return validate_selection(
             result["response"], candidates

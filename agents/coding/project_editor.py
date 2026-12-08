@@ -1,6 +1,8 @@
-﻿"""Scoped, copy-on-write project engineering."""
+"""Scoped, copy-on-write project engineering."""
 
 import json
+
+from agents.coding.structured_generation import generate
 import re
 
 from pathlib import Path
@@ -8,6 +10,8 @@ from uuid import uuid4
 
 from agents.coding.workspace import CodingWorkspace
 from agents.coding.project import validate_source
+from agents.coding.compatibility import require_compatible
+from agents.coding.project_runner import ProjectRunner, execution_passed
 from agents.coding.project_quality import ProjectQuality
 from agents.coding.quality_checks import normalize_test_response
 
@@ -99,16 +103,41 @@ class ProjectEditor:
             "source": records[filename]["content"],
         })
 
-        response = self.inference.chat([
-            {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": prompt},
-        ])
+        response = generate(
+            self.inference,
+            [
+                {"role": "system", "content": SYSTEM},
+                {"role": "user", "content": prompt},
+            ],
+            "source",
+        )
 
         raw = normalize_test_response(
             response["response"]
         )
 
         updated = validate_source(raw, filename)
+
+        require_compatible(
+            records[filename]["content"], updated
+        )
+
+        baseline_acceptance = None
+
+        baseline_path = workspace.resolve(
+            "verification/acceptance.py"
+        )
+
+        if baseline_path.exists():
+            baseline_acceptance = workspace.read(
+                "verification/acceptance.py"
+            )["content"]
+
+            compile(
+                baseline_acceptance,
+                "baseline_acceptance.py",
+                "exec",
+            )
 
         if updated == records[filename]["content"]:
             raise ValueError("No changes generated")
@@ -187,10 +216,50 @@ class ProjectEditor:
             max_repairs=0,
         )
 
+        regression_status = "baseline_unavailable"
+
+        if (
+            baseline_acceptance is not None
+            and quality["status"] == "acceptance_passed"
+        ):
+            revision.write(
+                "verification/baseline_acceptance.py",
+                baseline_acceptance,
+                None,
+            )
+
+            try:
+                candidate_files = {
+                    item["path"]: revision.read(
+                        item["path"]
+                    )["content"]
+                    for item in files
+                }
+
+                result = ProjectRunner().run(
+                    candidate_files,
+                    acceptance=baseline_acceptance,
+                )
+
+                regression_status = (
+                    "passed" if execution_passed(result)
+                    else "failed"
+                )
+
+            except Exception:
+                regression_status = "unavailable"
+
+        verified = (
+            quality["status"] == "acceptance_passed"
+            and regression_status == "passed"
+        )
+
         return {
+            "regression_status": regression_status,
+            "interface_compatible": True,
             "status": (
                 "revision_verified"
-                if quality["status"] == "acceptance_passed"
+                if verified
                 else "revision_unverified"
             ),
             "path": str(revision_root),

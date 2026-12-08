@@ -1,6 +1,8 @@
 """Bounded autonomous multi-file Python project generation."""
 
 import ast
+
+from agents.coding.structured_generation import generate
 import hashlib
 import json
 import re
@@ -9,6 +11,9 @@ from pathlib import Path
 from uuid import uuid4
 
 from agents.coding.workspace import CodingWorkspace
+from agents.coding.module_architecture import (
+    public_functions, require_unique_functions,
+)
 
 
 PLAN_SYSTEM = """
@@ -143,10 +148,14 @@ class ProjectEngineer:
         ).absolute()
 
     def request(self, system, prompt):
-        result = self.inference.chat([
-            {"role": "system", "content": system},
-            {"role": "user", "content": prompt},
-        ])
+        result = generate(
+            self.inference,
+            [
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+            "plan" if system == PLAN_SYSTEM else "source",
+        )
 
         return result["response"]
 
@@ -198,6 +207,7 @@ class ProjectEngineer:
 
         generated = []
         context = []
+        existing_functions = set()
 
         for item in plan:
             filename = item["path"]
@@ -221,11 +231,16 @@ class ProjectEngineer:
                 })
 
                 try:
-                    source = validate_source(
+                    candidate = validate_source(
                         self.request(FILE_SYSTEM, prompt),
                         filename,
                     )
 
+                    require_unique_functions(
+                        candidate, existing_functions
+                    )
+
+                    source = candidate
                     break
 
                 except (ValueError, TypeError, SyntaxError) as exc:
@@ -248,6 +263,7 @@ class ProjectEngineer:
                 }
 
             workspace.write(filename, source, None)
+            existing_functions.update(public_functions(source))
 
             stored = workspace.read(filename)
 
