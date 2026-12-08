@@ -1,4 +1,4 @@
-﻿"""Isolated, read-only browser research."""
+"""Isolated, read-only browser research."""
 
 import re
 import time
@@ -67,12 +67,16 @@ class ResearchBrowser:
                 args=[
                     "--disable-background-networking",
                     "--disable-sync",
+                    "--no-proxy-server",
+                    "--disable-quic",
+                    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                     "--no-first-run",
                 ],
             )
 
             self.context = self.browser.new_context(
                 accept_downloads=False,
+                java_script_enabled=False,
                 service_workers="block",
                 ignore_https_errors=False,
                 viewport={"width": 1280, "height": 720},
@@ -82,6 +86,15 @@ class ResearchBrowser:
             self.context.set_default_navigation_timeout(15000)
 
             self.context.route("**/*", self._route)
+
+            if not hasattr(self.context, "route_web_socket"):
+                raise RuntimeError(
+                    "Browser WebSocket protection unavailable"
+                )
+
+            self.context.route_web_socket(
+                "**/*", lambda socket: socket.close()
+            )
 
             self.page = self.context.new_page()
 
@@ -100,7 +113,8 @@ class ResearchBrowser:
                 return
 
             if request.resource_type in {
-                "image", "media", "font", "websocket"
+                "image", "media", "font", "websocket",
+                "script", "xhr", "fetch", "eventsource"
             }:
                 route.abort()
                 return

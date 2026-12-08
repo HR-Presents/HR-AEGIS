@@ -1,7 +1,8 @@
-﻿"""Bounded public HTTPS retrieval."""
+"""Bounded public HTTPS retrieval."""
 
 import http.client
-import ipaddress
+from security.network_policy import require_public_address
+from core.cancellation import checkpoint
 import socket
 import ssl
 
@@ -23,14 +24,10 @@ def public_addresses(host):
 
     for entry in addresses:
         address = entry[4][0]
-        ip = ipaddress.ip_address(address)
+        address = require_public_address(address)
 
-        if not ip.is_global or ip.is_multicast:
-            raise PermissionError(
-                "Non-public network address blocked"
-            )
-
-        results.append(address)
+        if address not in results:
+            results.append(address)
 
     return results
 
@@ -39,7 +36,10 @@ def validate_url(url):
     if not isinstance(url, str) or len(url) > 2048:
         raise ValueError("Invalid URL")
 
-    if any(ord(c) < 32 for c in url) or "\\" in url:
+    if (
+        any(ord(c) <= 32 or ord(c) == 127 for c in url)
+        or "\\" in url
+    ):
         raise ValueError("Unsafe URL")
 
     parsed = urlsplit(url)
@@ -55,6 +55,11 @@ def validate_url(url):
             "Only public HTTPS URLs are permitted"
         )
 
+    if "%" in parsed.netloc:
+        raise PermissionError(
+            "Encoded URL authority blocked"
+        )
+
     return parsed
 
 
@@ -66,7 +71,7 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
             timeout=8,
             context=ssl.create_default_context(),
         )
-        self.address = address
+        self.address = require_public_address(address)
 
     def connect(self):
         raw = socket.create_connection(
@@ -84,6 +89,7 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
 
 def fetch(url):
     for _ in range(4):
+        checkpoint()
         parsed = validate_url(url)
 
         addresses = public_addresses(parsed.hostname)
@@ -142,7 +148,22 @@ def fetch(url):
             if encoding.lower() != "identity":
                 raise ValueError("Unsupported encoding")
 
-            data = response.read(MAX_BYTES + 1)
+            chunks = bytearray()
+
+            while len(chunks) <= MAX_BYTES:
+                checkpoint()
+
+                chunk = response.read1(
+                    min(16384, MAX_BYTES + 1 - len(chunks))
+                )
+
+                if not chunk:
+                    break
+
+                chunks.extend(chunk)
+
+            data = bytes(chunks)
+            checkpoint()
 
             if len(data) > MAX_BYTES:
                 raise ValueError("Response exceeds limit")

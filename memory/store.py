@@ -4,11 +4,13 @@ import re
 import sqlite3
 from pathlib import Path
 from contextlib import contextmanager
+from security.confirmation import ConfirmationGate
 
 
 class MemoryStore:
     def __init__(self, path):
         self.path = Path(path)
+        self.confirmation = ConfirmationGate(ttl=60)
         self.path.parent.mkdir(parents=True, exist_ok=True)
 
         with self.connect() as db:
@@ -47,7 +49,15 @@ class MemoryStore:
         return key
 
     def save(self, key, value):
+        from memory.policy import operational_key
+
         key = self.normalize_key(key)
+
+        if operational_key(key):
+            raise ValueError(
+                "Operational readings and authority cannot be saved as memory"
+            )
+
         value = value.strip()
 
         if not 1 <= len(value) <= 240:

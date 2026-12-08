@@ -70,6 +70,17 @@ class AssistantSession:
 
         message = normalize_instruction(message)
 
+        from security.instruction_guard import rejection_reason
+
+        rejection = rejection_reason(message)
+
+        if rejection is not None:
+            return {
+                "response": rejection + " No action was executed.",
+                "model": "authorization-guard",
+                "task": {"status": "rejected"},
+            }
+
         if self.memory is not None:
             from memory.commands import handle_memory
 

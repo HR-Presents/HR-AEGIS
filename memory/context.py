@@ -32,7 +32,12 @@ def relevant_memories(store, message, limit=3):
 
     ranked = []
 
+    from memory.policy import context_allowed
+
     for key, value in store.list().items():
+        if not context_allowed(key, value):
+            continue
+
         key_matches = len(query & terms(key))
         value_matches = len(query & terms(value))
 

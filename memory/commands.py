@@ -6,6 +6,12 @@ import re
 def handle_memory(store, message):
     text = message.strip().rstrip(".!?").strip()
 
+    if text.casefold() not in {
+        "forget all memories",
+        "confirm forget all memories",
+    }:
+        store.confirmation.cancel()
+
     def response(answer, status="completed"):
         return {
             "response": answer,
@@ -31,14 +37,24 @@ def handle_memory(store, message):
         )
 
     if text.casefold() == "confirm forget all memories":
+        if not store.confirmation.consume("clear_memory"):
+            return response(
+                "No active memory deletion request. "
+                "Ask me to forget all memories first.",
+                "confirmation_required",
+            )
+
         if store.clear():
             return response("All saved memories have been cleared.")
 
         return response("Memory deletion could not be verified.", "failed")
 
     if text.casefold() == "forget all memories":
+        store.confirmation.request("clear_memory")
+
         return response(
-            "Say confirm forget all memories to clear saved memory.",
+            "Say confirm forget all memories within 60 seconds "
+            "to clear saved memory.",
             "confirmation_required",
         )
 
@@ -80,7 +96,13 @@ def handle_memory(store, message):
             return response("Memory deletion could not be verified.", "failed")
 
         if recall:
+            from memory.policy import operational_key
+
             key = recall.group(1)
+
+            if operational_key(key):
+                return None
+
             value = store.get(key)
 
             if value is not None:

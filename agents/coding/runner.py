@@ -1,4 +1,4 @@
-﻿"""Restricted container execution for generated Python programs."""
+"""Restricted container execution for generated Python programs."""
 
 import subprocess
 import shutil
@@ -6,6 +6,8 @@ import threading
 import time
 
 from uuid import uuid4
+
+from core.cancellation import checkpoint, TaskCancelled
 
 
 IMAGE = (
@@ -36,6 +38,8 @@ class IsolatedRunner:
         if not 1 <= timeout <= 60:
             raise ValueError("Invalid execution timeout")
 
+        checkpoint()
+
         name = "aegis-" + uuid4().hex
 
         command = [
@@ -56,6 +60,8 @@ class IsolatedRunner:
             "--user", "65534:65534",
             "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16m",
             "--log-driver", "none",
+            "--ulimit", "nofile=256:256",
+            "--ulimit", "core=0:0",
             IMAGE,
             "python", "-I", "-B", "-u", "-",
         ]
@@ -132,6 +138,8 @@ class IsolatedRunner:
 
         try:
             while process.poll() is None:
+                checkpoint()
+
                 if exceeded.is_set():
                     status = "output_limit"
                     break
@@ -141,6 +149,9 @@ class IsolatedRunner:
                     break
 
                 time.sleep(0.05)
+
+        except TaskCancelled:
+            status = "cancelled"
 
         finally:
             if process.poll() is None:
@@ -174,7 +185,7 @@ class IsolatedRunner:
                 if stream and not stream.closed:
                     stream.close()
 
-        if exceeded.is_set():
+        if exceeded.is_set() and status != "cancelled":
             status = "output_limit"
 
         if errors or not cleanup_confirmed:
