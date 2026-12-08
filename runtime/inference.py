@@ -1,4 +1,4 @@
-﻿"""Independent local inference client for A.E.G.I.S."""
+"""Independent local inference client for A.E.G.I.S."""
 
 import json
 import threading
@@ -37,7 +37,7 @@ class LocalInference:
             for item in response.json()["models"]
         }
 
-    def build_payload(self, messages, stream=False):
+    def build_payload(self, messages, stream=False, max_tokens=None):
         if not isinstance(messages, list) or not messages:
             raise ValueError("Invalid messages")
 
@@ -56,7 +56,10 @@ class LocalInference:
             if not isinstance(message["content"], str):
                 raise ValueError("Invalid message content")
 
-        reserve = 512
+        reserve = 512 if max_tokens is None else max_tokens
+
+        if type(reserve) is not int or not 32 <= reserve <= 1024:
+            raise ValueError("Invalid generation budget")
 
         estimated = len(
             json.dumps(
@@ -89,8 +92,13 @@ class LocalInference:
             "options": options,
         }
 
-    def chat(self, messages):
-        payload = self.build_payload(messages)
+    def chat(self, messages, max_tokens=None):
+        from core.cancellation import checkpoint
+
+        checkpoint()
+        payload = self.build_payload(
+            messages, max_tokens=max_tokens
+        )
 
         with self.lock:
             response = self.client.post(
@@ -99,6 +107,7 @@ class LocalInference:
             )
             response.raise_for_status()
 
+        checkpoint()
         data = response.json()
 
         if not data.get("done"):
@@ -116,6 +125,22 @@ class LocalInference:
             "eval_count": data.get("eval_count"),
             "eval_duration": data.get("eval_duration"),
             "total_duration": data.get("total_duration"),
+        }
+
+    def warmup(self):
+        import time
+
+        started = time.monotonic()
+
+        result = self.chat(
+            [{"role": "user", "content": "Reply with OK."}],
+            max_tokens=32,
+        )
+
+        return {
+            "model": result["model"],
+            "seconds": round(time.monotonic() - started, 3),
+            "loaded": True,
         }
 
     def close(self):

@@ -1,4 +1,4 @@
-﻿"""Authorized execution and evidence verification."""
+"""Authorized execution and evidence verification."""
 
 from uuid import uuid4
 
@@ -30,7 +30,11 @@ class ExecutionEngine:
                 task_id, capability, "executing"
             )
 
+            from core.cancellation import checkpoint
+
+            checkpoint()
             evidence = tool.execute()
+            checkpoint()
 
             verified = tool.verify(evidence) is True
 
@@ -52,13 +56,21 @@ class ExecutionEngine:
                 "error_type": type(exc).__name__
             }
 
+            from core.cancellation import TaskCancelled
+
+            status = (
+                "cancelled"
+                if isinstance(exc, TaskCancelled)
+                else "failed"
+            )
+
             self.journal.record(
-                task_id, capability, "failed", evidence
+                task_id, capability, status, evidence
             )
 
             return {
                 "task_id": task_id,
                 "capability": capability,
-                "status": "failed",
+                "status": status,
                 "evidence": evidence,
             }

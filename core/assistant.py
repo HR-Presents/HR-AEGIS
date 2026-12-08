@@ -2,6 +2,12 @@
 
 from collections import deque
 
+from core.semantic import (
+    normalize_instruction,
+    operational_request,
+    select_capability,
+)
+
 from core.tools import ToolRegistry
 from core.journal import TaskJournal
 from core.execution import ExecutionEngine
@@ -19,7 +25,10 @@ SYSTEM = (
     "You are A.E.G.I.S., developed by HR-Presents. "
     "You are a helpful local AI assistant. "
     "Respond naturally, accurately and concisely. "
-    "Never claim to perform an action without verified evidence."
+    "Never claim to perform an action without verified evidence. "
+    "Never estimate the user's actual hardware, software, files, "
+    "running applications or current system readings. "
+    "If local evidence is unavailable, say so explicitly."
 )
 
 
@@ -49,8 +58,16 @@ class AssistantSession:
         })
 
     def respond(self, message):
+        from core.cancellation import checkpoint
+
+        checkpoint()
+        return self._respond_instruction(message)
+
+    def _respond_instruction(self, message):
         if not isinstance(message, str) or not message.strip():
             raise ValueError("Empty instruction")
+
+        message = normalize_instruction(message)
 
         if capability_question(message):
             self.remember(message, CAPABILITIES)
@@ -58,6 +75,29 @@ class AssistantSession:
                 "response": CAPABILITIES,
                 "model": "capability-awareness",
             }
+
+        from core.dynamic_planner import execute as execute_diagnostics
+
+        diagnostic = execute_diagnostics(self, message)
+        if diagnostic is not None:
+            self.remember(message, diagnostic["response"])
+            return diagnostic
+
+        from agents.coding.project_editor import execute_modification
+
+        modification = execute_modification(self, message)
+
+        if modification is not None:
+            self.remember(message, modification["response"])
+            return modification
+
+        from core.coordinator import coordinate
+
+        coordinated = coordinate(self, message)
+
+        if coordinated is not None:
+            self.remember(message, coordinated["response"])
+            return coordinated
 
         from agents.coding.intent import programming_objective
         from core.programming import execute_programming
@@ -140,6 +180,39 @@ class AssistantSession:
         ):
             capability = "system_information"
 
+        if capability is None and operational_request(message):
+            selected = select_capability(
+                message, self.inference
+            )
+
+            if selected == "system_information":
+                capability = selected
+
+            elif selected in {"gpu", "hardware", "inventory"}:
+                from core.native_windows import execute_native
+
+                result = execute_native(
+                    {"action": selected},
+                    self.execution.journal,
+                )
+
+                self.remember(message, result["response"])
+                return result
+
+            else:
+                answer = (
+                    "I could not establish a supported action "
+                    "for this request. No additional action was "
+                    "executed, and I will not invent system readings."
+                )
+
+                self.remember(message, answer)
+
+                return {
+                    "response": answer,
+                    "model": "capability-guard",
+                }
+
         if capability:
             task = self.execution.run(
                 capability,
@@ -174,9 +247,23 @@ class AssistantSession:
 
         if self.voice:
             system += (
-                " Use one to three short sentences "
-                "in plain spoken English without markdown."
+                " This is a spoken conversation. "
+                "Answer directly in one to three short sentences. "
+                "Do not use headings, markdown, numbered lists "
+                "or lengthy introductions. Finish your thought."
             )
+
+        from runtime.inference import LocalInference
+        from runtime.performance import response_budget
+
+        local_runtime = isinstance(
+            self.inference, LocalInference
+        )
+
+        budget = (
+            response_budget(self.inference.profile, self.voice)
+            if local_runtime else None
+        )
 
         while True:
             messages = [
@@ -186,7 +273,12 @@ class AssistantSession:
             ]
 
             try:
-                self.inference.build_payload(messages)
+                if local_runtime:
+                    self.inference.build_payload(
+                        messages, max_tokens=budget
+                    )
+                else:
+                    self.inference.build_payload(messages)
                 break
 
             except ValueError:
@@ -196,7 +288,31 @@ class AssistantSession:
                 self.history.popleft()
                 self.history.popleft()
 
-        result = self.inference.chat(messages)
+        if local_runtime:
+            result = self.inference.chat(
+                messages, max_tokens=budget
+            )
+
+            if result.get("done_reason") == "length":
+                import re
+
+                answer = result["response"].strip()
+
+                endings = list(re.finditer(
+                    r"[.!?](?=\s|$)", answer
+                ))
+
+                if endings and endings[-1].end() >= len(answer) // 2:
+                    answer = answer[:endings[-1].end()]
+
+                if self.voice:
+                    answer += " Ask me to continue if you need more."
+                else:
+                    answer += "\n\n(Response limit reached. Ask me to continue.)"
+
+                result["response"] = answer
+        else:
+            result = self.inference.chat(messages)
 
         self.remember(message, result["response"])
 

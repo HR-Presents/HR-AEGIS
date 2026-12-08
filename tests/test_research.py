@@ -1,4 +1,4 @@
-﻿"""Research capability regression tests."""
+"""Research capability regression tests."""
 
 import unittest
 
@@ -91,12 +91,13 @@ class ResearchTests(unittest.TestCase):
         result = agent.research("Python functions")
 
         self.assertEqual(
-            result["status"], "research_completed"
+            result["status"], "assessment_unavailable"
         )
 
         self.assertEqual(len(result["sources"]), 1)
 
-    def test_no_evidence(self):
+    @patch.object(ResearchAgent, "_followup_urls", return_value=[])
+    def test_no_evidence(self, mock_followup):
         agent = ResearchAgent(
             FakeInference(),
             search_provider=lambda q: [],

@@ -1,4 +1,4 @@
-﻿"""Development-only inference supervisor for A.E.G.I.S."""
+"""Development-only inference supervisor for A.E.G.I.S."""
 
 import os
 import socket
@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 
 from runtime.inference import ENDPOINT
+from runtime.lifecycle import ProcessJob
 
 ROOT = Path(__file__).resolve().parents[1]
 PORT = 18214
@@ -19,6 +20,7 @@ class InferenceService:
         self.executable = Path(executable)
         self.models = Path(models)
         self.process = None
+        self.job = None
         self.log = None
 
     def start(self):
@@ -31,7 +33,7 @@ class InferenceService:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", PORT))
 
-        directory = ROOT / ".runtime" / "logs"
+        directory = Path.cwd() / ".runtime" / "logs"
         directory.mkdir(parents=True, exist_ok=True)
 
         env = os.environ.copy()
@@ -48,6 +50,7 @@ class InferenceService:
         )
 
         try:
+            self.job = ProcessJob()
             self.process = subprocess.Popen(
                 [str(self.executable), "serve"],
                 env=env,
@@ -59,6 +62,8 @@ class InferenceService:
                     subprocess, "CREATE_NO_WINDOW", 0
                 ),
             )
+
+            self.job.attach(self.process.pid)
 
             deadline = time.monotonic() + 60
 
@@ -107,6 +112,10 @@ class InferenceService:
                     self.process.kill()
                     self.process.wait(timeout=5)
         finally:
+            if self.job is not None:
+                self.job.close()
+                self.job = None
+
             if self.log:
                 self.log.close()
                 self.log = None

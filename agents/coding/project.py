@@ -1,4 +1,4 @@
-﻿"""Bounded autonomous multi-file Python project generation."""
+"""Bounded autonomous multi-file Python project generation."""
 
 import ast
 import hashlib
@@ -211,6 +211,12 @@ class ProjectEngineer:
                     "purpose": item["purpose"],
                     "project_plan": plan,
                     "existing_interfaces": context[-4:],
+                    "architecture_rules": (
+                        "Import existing shared functions from their "
+                        "original modules. Do not redefine them. "
+                        "Keep main.py focused on application orchestration. "
+                        "Protect interactive execution with a main guard."
+                    ),
                     "correction": feedback,
                 })
 

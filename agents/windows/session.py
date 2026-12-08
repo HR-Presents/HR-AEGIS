@@ -70,7 +70,7 @@ class InteractionSession:
 
                 if info.control_type not in {
                     "Button", "TabItem", "ListItem",
-                    "MenuItem", "TreeItem"
+                    "MenuItem", "TreeItem", "Edit", "Document"
                 }:
                     continue
 
@@ -94,7 +94,11 @@ class InteractionSession:
                 elements.append({
                     "id": element_id,
                     "type": info.control_type,
-                    "name": str(info.name or "")[:120],
+                    "name": (
+                        "" if info.control_type in {
+                            "Edit", "Document"
+                        } else str(info.name or "")[:120]
+                    ),
                     "automation_id": str(
                         info.automation_id or ""
                     )[:120],
@@ -156,4 +160,176 @@ class InteractionSession:
             "status": "invoked",
             "element_id": element_id,
             "observation": self.observe(),
+        }
+
+
+    def resolve_authorized(
+        self, snapshot_id, element_id, authorized
+    ):
+        self.guard()
+
+        if authorized is not True:
+            raise PermissionError("Action not authorized")
+
+        if snapshot_id != self.snapshot_id:
+            raise RuntimeError("Invalid snapshot")
+
+        if time.monotonic() - self.created > 15:
+            raise RuntimeError("Snapshot expired")
+
+        if element_id not in self.controls:
+            raise ValueError("Unknown element")
+
+        control, expected = self.controls[element_id]
+
+        if self.fingerprint(control) != expected:
+            raise RuntimeError("Control identity changed")
+
+        if not control.is_visible() or not control.is_enabled():
+            raise RuntimeError("Control unavailable")
+
+        if control.element_info.element.CurrentIsPassword:
+            raise PermissionError("Sensitive control")
+
+        return control
+
+    def perform(
+        self,
+        snapshot_id,
+        element_id,
+        operation,
+        authorized=False,
+        text=None,
+    ):
+        if operation not in {
+            "select", "expand", "collapse", "write"
+        }:
+            raise PermissionError("Unsupported operation")
+
+        control = self.resolve_authorized(
+            snapshot_id, element_id, authorized
+        )
+
+        control_type = control.element_info.control_type
+        expected = self.fingerprint(control)
+
+        if operation == "select":
+            if control_type not in {"TabItem", "ListItem"}:
+                raise PermissionError("Unsupported selection")
+
+            pattern = control.iface_selection_item
+
+            action = pattern.Select
+            verify = lambda: bool(pattern.CurrentIsSelected)
+
+        elif operation in {"expand", "collapse"}:
+            if control_type not in {"MenuItem", "TreeItem"}:
+                raise PermissionError("Unsupported expansion")
+
+            pattern = control.iface_expand_collapse
+
+            action = (
+                pattern.Expand if operation == "expand"
+                else pattern.Collapse
+            )
+
+            expected_state = 1 if operation == "expand" else 0
+
+            verify = lambda: (
+                pattern.CurrentExpandCollapseState
+                == expected_state
+            )
+
+        else:
+            if control_type not in {"Edit", "Document"}:
+                raise PermissionError("Unsupported text field")
+
+            if not isinstance(text, str):
+                raise ValueError("Invalid text")
+
+            if not 1 <= len(text) <= 1000:
+                raise ValueError("Invalid text length")
+
+            if any(ord(c) < 32 for c in text):
+                raise ValueError("Control characters prohibited")
+
+            # Initially restrict writing to trusted Notepad.
+            from agents.windows.native import identify
+
+            identity = identify(
+                self.identity["hwnd"], "notepad"
+            )
+
+            if identity is None:
+                raise PermissionError(
+                    "Text writing restricted to Notepad"
+                )
+
+            if control_type != "Document":
+                raise PermissionError("Not a document editor")
+
+            if control.element_info.class_name != "RichEditD2DPT":
+                raise PermissionError("Unsupported document editor")
+
+            if (
+                control.element_info.process_id
+                != identity["content"]["pid"]
+            ):
+                raise PermissionError("Editor owner mismatch")
+
+            pattern = control.iface_value
+
+            if pattern.CurrentIsReadOnly:
+                raise PermissionError("Read-only field")
+
+            if pattern.CurrentValue != "":
+                raise PermissionError(
+                    "Existing text will not be overwritten"
+                )
+
+            action = lambda: pattern.SetValue(text)
+            verify = lambda: pattern.CurrentValue == text
+
+        current = self.guard()
+
+        if not current["foreground"]:
+            raise PermissionError("Target must be foreground")
+
+        if self.fingerprint(control) != expected:
+            raise RuntimeError("Control changed")
+
+        if control.element_info.element.CurrentIsPassword:
+            raise PermissionError("Sensitive control")
+
+        if not control.is_visible() or not control.is_enabled():
+            raise RuntimeError("Control unavailable")
+
+        if operation == "write":
+            if pattern.CurrentIsReadOnly or pattern.CurrentValue != "":
+                raise PermissionError("Editor state changed")
+
+        # Single-use observation.
+        self.snapshot_id = None
+        self.controls.clear()
+
+        check_cancel()
+        action()
+
+        deadline = time.monotonic() + 3
+
+        while time.monotonic() < deadline:
+            self.guard()
+
+            if verify():
+                return {
+                    "status": "verified",
+                    "operation": operation,
+                    "observation": self.observe(),
+                }
+
+            time.sleep(0.1)
+
+        return {
+            "status": "unverified",
+            "operation": operation,
         }

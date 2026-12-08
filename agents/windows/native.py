@@ -45,6 +45,9 @@ APPLICATIONS = {
 
 
 def check_cancel():
+    from core.cancellation import checkpoint
+
+    checkpoint()
     if ctypes.windll.user32.GetAsyncKeyState(0x1B) & 0x8000:
         raise RuntimeError("Escape cancellation")
 

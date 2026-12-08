@@ -1,7 +1,7 @@
-﻿"""Select relevant passages instead of navigation text."""
+
+"""Query-aware passage retrieval."""
 
 import re
-
 
 STOPWORDS = {
     "what", "which", "where", "when", "how",
@@ -21,38 +21,86 @@ def keywords(query):
     }
 
 
-def relevant_excerpt(text, query, budget=650):
-    terms = keywords(query)
+def normalized_terms(text):
+    return {
+        word[:-1] if len(word) > 4
+        and word.endswith("s") else word
+        for word in keywords(text)
+    }
 
-    passages = re.split(
+
+def relevant_excerpt(text, query, budget=650):
+    if not text or budget <= 0:
+        return ""
+
+    terms = normalized_terms(query)
+
+    sentences = re.split(
         r"(?<=[.!?])\s+", text
     )
 
-    chunks = []
+    candidates = []
+    seen = set()
 
-    for passage in passages:
-        words = passage.split()
+    for sentence in sentences:
+        words = sentence.split()
 
-        for start in range(0, len(words), 45):
-            chunk = " ".join(words[start:start + 45])
+        for start in range(0, len(words), 35):
+            chunk = " ".join(
+                words[start:start + 35]
+            ).strip()
 
-            if len(chunk) >= 40:
-                chunks.append(chunk)
+            if not chunk or chunk in seen:
+                continue
 
-    def score(chunk):
-        words = set(re.findall(
-            r"[a-z0-9]+", chunk.lower()
-        ))
+            seen.add(chunk)
 
-        return len(words & terms)
+            matched = normalized_terms(chunk) & terms
 
-    ranked = sorted(
-        chunks,
-        key=score,
+            if terms and not matched:
+                continue
+
+            score = len(matched) * 10
+
+            if re.search(
+                r"\b(def|defined|returns?|called|means|allows)\b",
+                chunk.lower(),
+            ):
+                score += 3
+
+            if re.search(
+                r"table of contents|previous topic|"
+                r"next topic|skip to content|navigation",
+                chunk.lower(),
+            ):
+                score -= 8
+
+            candidates.append((score, chunk))
+
+    candidates.sort(
+        key=lambda item: item[0],
         reverse=True,
     )
 
-    if not ranked:
-        return text[:budget]
+    selected = []
+    used = 0
 
-    return " ".join(ranked)[:budget]
+    for score, chunk in candidates:
+        remaining = budget - used
+
+        if remaining <= 0:
+            break
+
+        if len(chunk) > remaining:
+            if selected:
+                continue
+
+            chunk = chunk[:remaining]
+
+            if " " in chunk:
+                chunk = chunk.rsplit(" ", 1)[0]
+
+        selected.append(chunk)
+        used += len(chunk) + 1
+
+    return " ".join(selected)[:budget] or text[:budget]

@@ -1,9 +1,15 @@
-﻿"""Evidence-grounded local research workflow."""
+"""Evidence-grounded local research workflow."""
 
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 
 import re
+from agents.research.evidence import rank_evidence, audit_citations
+from agents.research.cache import CACHE
+from agents.research.assessment import assess_answer
+from agents.research.verification import (
+    assess_claims, needs_followup, apply_assessment,
+)
 from agents.research.relevance import relevant_excerpt
 
 from agents.research.search import search
@@ -18,6 +24,9 @@ SYSTEM = (
     "Cite evidence using [1], [2], and so on. "
     "Never invent citations or facts. "
     "State uncertainty when evidence is insufficient. "
+    "Compare sources and identify disagreements when present. "
+    "Distinguish single-source claims from corroborated claims. "
+    "Do not treat different websites as proof of independence. "
     "Keep the answer concise."
 )
 
@@ -34,22 +43,38 @@ class ResearchAgent:
 
     def _retrieve(self, url):
         try:
+            if self.fetcher is fetch:
+                cached = CACHE.get(url)
+                if cached is not None:
+                    return cached
+
             page = self.fetcher(url)
             evidence = extract_evidence(page["html"])
 
             if len(evidence["text"]) < 100:
                 return None
 
-            return {
+            record = {
                 "url": page["url"],
                 "title": evidence["title"],
                 "text": evidence["text"],
+                "retrieved_at": datetime.now(
+                    timezone.utc
+                ).isoformat(),
             }
+
+            if self.fetcher is fetch:
+                CACHE.put(url, record)
+
+            return record
 
         except Exception:
             return None
 
     def research(self, query):
+        return self._research(query, allow_followup=True)
+
+    def _research(self, query, allow_followup=True, extra_urls=None):
         if not isinstance(query, str):
             raise ValueError("Invalid research query")
 
@@ -58,7 +83,10 @@ class ResearchAgent:
         if not query or len(query) > 300:
             raise ValueError("Invalid research query")
 
-        urls = self.search_provider(query)[:6]
+        urls = list(dict.fromkeys(
+            list(extra_urls or []) +
+            list(self.search_provider(query))
+        ))[:10]
 
         with ThreadPoolExecutor(max_workers=3) as pool:
             pages = list(pool.map(self._retrieve, urls))
@@ -71,9 +99,18 @@ class ResearchAgent:
                 sources.append(page)
                 seen.add(page["url"])
 
-        sources = sources[:3]
+        sources = rank_evidence(sources, query)
 
         if not sources:
+            if allow_followup:
+                return self._research(
+                    query,
+                    allow_followup=False,
+                    extra_urls=self._followup_urls(
+                        query + " explanation"
+                    ),
+                )
+
             return {
                 "status": "no_evidence",
                 "answer": "No usable sources were retrieved.",
@@ -82,7 +119,7 @@ class ResearchAgent:
 
         messages = None
 
-        for budget in (650, 400, 200):
+        for budget in (1100, 800, 500, 250):
             evidence = []
 
             for i, source in enumerate(sources, 1):
@@ -130,23 +167,97 @@ class ResearchAgent:
             )
         )
 
-        return {
-            "status": (
-                "research_completed"
-                if valid
-                else "citations_unverified"
-            ),
+        source_records = [
+            {
+                "id": i,
+                "title": item["title"],
+                "url": item["url"],
+                "retrieved_at": item["retrieved_at"],
+                "fingerprint": item["fingerprint"],
+                "relevance": item["relevance"],
+            }
+            for i, item in enumerate(sources, 1)
+        ]
+
+        audit = audit_citations(answer, source_records)
+        assessment = assess_answer(answer, audit)
+
+        research_result = {
+            "citation_audit": audit,
+            "status": assessment["status"],
+            "assessment": assessment,
             "answer": answer,
-            "sources": [
-                {
-                    "id": i,
-                    "title": source["title"],
-                    "url": source["url"],
-                    "retrieved_at": datetime.now(
-                        timezone.utc
-                    ).isoformat(),
-                }
-                for i, source in enumerate(sources, 1)
-            ],
+            "sources": source_records,
         }
 
+
+
+        if research_result["status"] == "research_completed":
+            claim_assessment = assess_claims(
+                self.inference, query, answer, sources
+            )
+
+            research_result = apply_assessment(
+                research_result, claim_assessment
+            )
+
+        if allow_followup and (
+            needs_followup(research_result)
+            or research_result["status"] in {
+                "partially_supported",
+                "conflicting_evidence",
+            }
+        ):
+            followup = research_result.get(
+                "claim_assessment", {}
+            ).get("followup") or query + " evidence"
+
+            additional = self._followup_urls(followup)
+
+            new_urls = [
+                url for url in additional
+                if url not in urls
+            ]
+
+            if new_urls:
+                retry = self._research(
+                    query,
+                    allow_followup=False,
+                    extra_urls=new_urls + urls,
+                )
+
+                retry["followup_performed"] = True
+                retry["followup_query"] = followup
+
+                return retry
+
+        research_result["followup_performed"] = False
+
+        return research_result
+
+    def _followup_urls(self, query):
+        from agents.research.discovery import (
+            wikipedia_search,
+        )
+        from agents.research.providers import (
+            crossref_search,
+        )
+
+        providers = [
+            self.search_provider,
+            wikipedia_search,
+            crossref_search,
+        ]
+
+        def discover(provider):
+            try:
+                return list(provider(query[:300]))[:4]
+            except Exception:
+                return []
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            batches = list(pool.map(discover, providers))
+
+        return list(dict.fromkeys(
+            url for batch in batches for url in batch
+        ))[:6]

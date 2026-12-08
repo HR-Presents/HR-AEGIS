@@ -1,4 +1,4 @@
-﻿"""Shared Windows capability dispatch."""
+"""Shared Windows capability dispatch."""
 
 import re
 from uuid import uuid4
@@ -123,6 +123,24 @@ def dispatch_windows(inference, message, journal):
     from core.native_windows import (
         native_request, execute_native,
     )
+
+    from agents.windows.navigation import (
+        navigation_intent, execute_navigation,
+    )
+
+    navigation = navigation_intent(message)
+
+    if navigation is not None:
+        return execute_navigation(navigation, journal)
+
+    from agents.windows.application_tasks import (
+        application_intent, execute_application,
+    )
+
+    application = application_intent(message)
+
+    if application is not None:
+        return execute_application(application, journal)
 
     name = screen_request(message)
 

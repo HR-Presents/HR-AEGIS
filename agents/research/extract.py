@@ -1,4 +1,4 @@
-﻿"""HTML evidence and search result extraction."""
+"""HTML evidence and search result extraction."""
 
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, parse_qs
@@ -92,7 +92,7 @@ def extract_evidence(html):
         "title": " ".join(parser.titles)[:200],
         "text": re.sub(
             r"\s+", " ", " ".join(parser.parts)
-        ).strip()[:12000],
+        ).strip()[:250000],
     }
 
 

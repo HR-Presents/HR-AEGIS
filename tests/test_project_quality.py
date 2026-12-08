@@ -1,4 +1,4 @@
-﻿import json
+import json
 import tempfile
 import unittest
 
@@ -198,7 +198,6 @@ class QualityTests(unittest.TestCase):
             result = ProjectQuality(
                 FakeInference(),
                 FakeRunner([
-                    execution(True),
                     execution(False),
                 ]),
             ).verify(
@@ -208,6 +207,12 @@ class QualityTests(unittest.TestCase):
             )
 
             self.assertFalse(result["runtime_tested"])
+            self.assertEqual(
+                result["status"], "execution_unverified"
+            )
+            self.assertEqual(
+                result["history"][0]["phase"], "acceptance"
+            )
 
 
 if __name__ == "__main__":

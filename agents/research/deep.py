@@ -1,4 +1,4 @@
-﻿"""Bounded multi-query research orchestration."""
+"""Bounded multi-query research orchestration."""
 
 import json
 import re
@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
 from agents.research.discovery import wikipedia_search
+from agents.research.search import search
 from agents.research.providers import (
     crossref_search,
     openalex_search,
@@ -114,6 +115,7 @@ class DeepResearch:
         self.inference = inference
 
         self.providers = providers if providers is not None else [
+            ("duckduckgo", search),
             ("wikipedia", wikipedia_search),
             ("crossref", crossref_search),
             ("openalex", openalex_search),
@@ -177,7 +179,7 @@ class DeepResearch:
             (name, provider, query)
             for query in queries
             for name, provider in self.providers
-        ][:9]
+        ][:12]
 
         with ThreadPoolExecutor(max_workers=3) as pool:
             discovery = list(

@@ -1,6 +1,7 @@
-﻿"""Autonomous project execution and bounded repair."""
+"""Autonomous project execution and bounded repair."""
 
 import json
+import ast
 
 from agents.coding.project import validate_source
 from agents.coding.workspace import CodingWorkspace
@@ -103,6 +104,17 @@ class ProjectQuality:
             manifest["runtime_tested"] = runtime_tested
             manifest["quality_status"] = status
             manifest["baseline_revision"] = baseline
+            manifest["verification_history"] = [
+                {
+                    "phase": item.get("phase"),
+                    "status": item.get(
+                        "status",
+                        item.get("result", {}).get("status")
+                    ),
+                    "error_type": item.get("error_type"),
+                }
+                for item in history
+            ]
 
             workspace.write(
                 "manifest.json",
@@ -130,28 +142,38 @@ class ProjectQuality:
             files = read_files()
 
             try:
-                execution = runner.run(files)
+                if acceptance is not None:
+                    execution = runner.run(
+                        files, acceptance=acceptance
+                    )
+                    phase = "acceptance"
+
+                else:
+                    interactive = any(
+                        isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Name)
+                        and node.func.id == "input"
+                        for content in files.values()
+                        for node in ast.walk(ast.parse(content))
+                    )
+
+                    if interactive:
+                        history.append({
+                            "phase": "execution",
+                            "status": "interactive_input_required",
+                        })
+                        break
+
+                    execution = runner.run(files)
+                    phase = "execution"
 
                 history.append({
                     "attempt": attempt + 1,
-                    "phase": "execution",
+                    "phase": phase,
                     "result": execution,
                 })
 
                 passed = execution_passed(execution)
-
-                if passed and acceptance is not None:
-                    execution = runner.run(
-                        files, acceptance=acceptance
-                    )
-
-                    history.append({
-                        "attempt": attempt + 1,
-                        "phase": "acceptance",
-                        "result": execution,
-                    })
-
-                    passed = execution_passed(execution)
 
             except Exception as exc:
                 history.append({

@@ -1,4 +1,4 @@
-﻿"""CPU-first offline speech intelligence."""
+"""CPU-first offline speech intelligence."""
 
 import io
 import threading
@@ -7,9 +7,14 @@ from pathlib import Path
 
 
 class SpeechEngine:
-    def __init__(self, piper_model, whisper_model="base.en"):
+    def __init__(self, piper_model, whisper_model="base.en", cpu_threads=4):
         self.piper_model = Path(piper_model)
         self.whisper_model = whisper_model
+
+        if type(cpu_threads) is not int or not 1 <= cpu_threads <= 6:
+            raise ValueError("Invalid speech thread count")
+
+        self.cpu_threads = cpu_threads
         self._whisper = None
         self._piper = None
         self._stt_lock = threading.Lock()
@@ -23,7 +28,7 @@ class SpeechEngine:
                 self.whisper_model,
                 device="cpu",
                 compute_type="int8",
-                cpu_threads=4,
+                cpu_threads=self.cpu_threads,
                 num_workers=1,
                 local_files_only=True,
             )

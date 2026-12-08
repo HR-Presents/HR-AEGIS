@@ -18,8 +18,42 @@ def execute_project(inference, objective, journal):
         if result["status"] == "project_created":
             from agents.coding.project_quality import ProjectQuality
 
+            from agents.coding.acceptance import generate_acceptance
+            from agents.coding.workspace import CodingWorkspace
+
+            acceptance = generate_acceptance(
+                inference, result["path"]
+            )
+
+            if acceptance is not None:
+                workspace = CodingWorkspace(result["path"])
+
+                workspace.write(
+                    "verification/acceptance.py",
+                    acceptance,
+                    None,
+                )
+
             quality = ProjectQuality(inference).verify(
-                result["path"]
+                result["path"],
+                acceptance=acceptance,
+            )
+
+            result["acceptance_generated"] = (
+                acceptance is not None
+            )
+
+            from agents.coding.quality_checks import architecture_issues
+
+            workspace = CodingWorkspace(result["path"])
+
+            current_sources = {
+                item["path"]: workspace.read(item["path"])["content"]
+                for item in quality["files"]
+            }
+
+            result["architecture_issues"] = architecture_issues(
+                current_sources
             )
 
             result["quality"] = quality
@@ -48,18 +82,33 @@ def execute_project(inference, objective, journal):
                 + "\n\nLocation: "
                 + result["path"]
                 + "\n\nAll source files passed syntax validation. "
-                + "Runtime verification status: "
+                + "Verification: "
             )
 
-            answer += result["quality"]["status"]
+            quality_status = result["quality"]["status"]
 
-            if result["runtime_tested"]:
+            if quality_status == "acceptance_passed":
                 answer += (
-                    ". Runtime execution passed; "
-                    "functional correctness is not independently established."
+                    "The generated functional tests passed "
+                    "in the isolated environment. "
+                    "Independent acceptance testing is still recommended."
+                )
+            elif quality_status == "execution_passed":
+                answer += (
+                    "The project ran successfully, but functional "
+                    "correctness has not been established."
                 )
             else:
-                answer += ". Runtime behavior remains unverified."
+                answer += (
+                    "I created the source files, but could not "
+                    "fully verify the requested functionality."
+                )
+
+            if result.get("architecture_issues"):
+                answer += (
+                    "\n\nThe project contains repeated function names "
+                    "across modules. Architectural review is recommended."
+                )
 
         else:
             answer = (
